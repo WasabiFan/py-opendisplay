@@ -31,8 +31,14 @@ def _system_payload() -> bytes:
     return struct.pack("<HBBB", 1, 0, 0, 0) + (b"\x00" * 17)
 
 
-def _manufacturer_payload() -> bytes:
-    return struct.pack("<HBB", 1, 0, 1) + (b"\x00" * 18)
+def _manufacturer_payload(
+    *,
+    driver: int = 0,
+    display: int = 0,
+    power: int = 0,
+    configured_at: int = 0,
+) -> bytes:
+    return struct.pack("<HBBHHH", 1, 0, 1, driver, display, power) + configured_at.to_bytes(6, "little") + (b"\x00" * 6)
 
 
 def _power_payload() -> bytes:
@@ -120,6 +126,28 @@ def test_parse_tlv_succeeds_when_required_packets_present() -> None:
     assert cfg.manufacturer.manufacturer_id == 1
     assert cfg.power.power_mode == 1
     assert len(cfg.displays) == 1
+
+
+def test_parse_tlv_preserves_manufacturer_simple_config_fields() -> None:
+    """The top-level TLV parser should retain simple-config metadata."""
+    data = (
+        _packet(0, 0x01, _system_payload())
+        + _packet(
+            1,
+            0x02,
+            _manufacturer_payload(driver=16, display=6, power=6, configured_at=1700000000),
+        )
+        + _packet(2, 0x04, _power_payload())
+        + _packet(3, 0x20, _display_payload())
+    )
+
+    cfg = parse_tlv_config(data)
+
+    assert cfg.manufacturer.simple_config_driver_index == 16
+    assert cfg.manufacturer.simple_config_display_index == 6
+    assert cfg.manufacturer.simple_config_power_index == 6
+    assert cfg.manufacturer.simple_config_configured_at == 1700000000
+    assert len(cfg.manufacturer.reserved) == 6
 
 
 def test_parse_tlv_requires_display() -> None:

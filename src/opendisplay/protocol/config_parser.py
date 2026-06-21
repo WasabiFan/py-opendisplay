@@ -291,16 +291,7 @@ def _parse_manufacturer_data(data: bytes) -> ManufacturerData:
     """Parse ManufacturerData packet (0x02, 22 bytes)."""
     if len(data) < 22:
         raise ConfigParseError(f"ManufacturerData too short: {len(data)} bytes (need 22)")
-
-    mfg_id, board_type, board_rev = struct.unpack_from("<HBB", data, 0)
-    reserved = data[4:22]
-
-    return ManufacturerData(
-        manufacturer_id=mfg_id,
-        board_type=board_type,
-        board_revision=board_rev,
-        reserved=reserved,
-    )
+    return ManufacturerData.from_bytes(data)
 
 
 def _parse_power_option(data: bytes) -> PowerOption:
