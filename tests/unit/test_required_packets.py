@@ -361,6 +361,37 @@ async def test_write_config_still_requires_display() -> None:
         await device.write_config(cfg)
 
 
+@pytest.mark.asyncio
+async def test_write_config_uses_fixed_chunk_framing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The public write path should send and acknowledge the corrected chunks."""
+    device = OpenDisplayDevice(mac_address="AA:BB:CC:DD:EE:FF")
+    cfg = GlobalConfig(
+        system=_minimal_system(),
+        manufacturer=_minimal_manufacturer(),
+        power=_minimal_power(),
+        displays=[_minimal_display()],
+    )
+    config_data = bytes(index % 256 for index in range(355))
+    writes: list[bytes] = []
+    responses = iter([b"\x00\x41", b"\x00\x42"])
+
+    async def fake_write(data: bytes) -> None:
+        writes.append(data)
+
+    async def fake_read(_timeout: float) -> bytes:
+        return next(responses)
+
+    monkeypatch.setattr("opendisplay.device.serialize_config", lambda _config: config_data)
+    monkeypatch.setattr(device, "_write", fake_write)
+    monkeypatch.setattr(device, "_read", fake_read)
+
+    await device.write_config(cfg)
+
+    assert writes[0][:4] == b"\x00\x41" + len(config_data).to_bytes(2, "little")
+    assert writes[1][:2] == b"\x00\x42"
+    assert writes[0][4:] + writes[1][2:] == config_data
+
+
 def test_serialize_display_config_matches_firmware_struct_size() -> None:
     """Firmware's packed DisplayConfig is 46 bytes; a shorter packet makes the device drop the display."""
     assert len(serialize_display_config(_minimal_display())) == 46

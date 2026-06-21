@@ -14,6 +14,7 @@ from opendisplay.protocol.commands import (
     build_read_config_command,
     build_read_fw_version_command,
     build_reboot_command,
+    build_write_config_command,
 )
 
 
@@ -43,6 +44,29 @@ class TestCommandBuilders:
         cmd = build_reboot_command()
         assert len(cmd) == 2
         assert cmd == b"\x00\x0f"  # 0x000F big-endian
+
+    @pytest.mark.parametrize("config_size", [201, 400, 401])
+    def test_build_write_config_command_preserves_all_data(self, config_size):
+        """Chunked config writes carry 200 config bytes in the first command."""
+        config_data = bytes(index % 256 for index in range(config_size))
+
+        first, chunks = build_write_config_command(config_data)
+
+        assert first[:2] == b"\x00\x41"
+        assert first[2:4] == config_size.to_bytes(2, "little")
+        assert len(first[4:]) == 200
+        assert all(chunk[:2] == b"\x00\x42" for chunk in chunks)
+        assert all(len(chunk[2:]) <= 200 for chunk in chunks)
+        assert first[4:] + b"".join(chunk[2:] for chunk in chunks) == config_data
+
+    def test_build_write_config_command_uses_single_command_at_boundary(self):
+        """A 200-byte config does not require chunk metadata."""
+        config_data = bytes(range(200))
+
+        first, chunks = build_write_config_command(config_data)
+
+        assert first == b"\x00\x41" + config_data
+        assert chunks == []
 
     def test_build_direct_write_start_uncompressed(self, real_upload_start_command):
         """Test uncompressed START command matches real data."""
