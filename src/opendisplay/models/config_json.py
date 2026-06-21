@@ -233,6 +233,10 @@ def config_to_json(config: GlobalConfig) -> dict[str, Any]:
                     "instance_number": f"0x{binary_input.instance_number:x}",
                     "input_type": str(binary_input.input_type),
                     "display_as": str(binary_input.display_as),
+                    **{
+                        f"reserved_pin_{index + 1}": f"0x{pin:x}"
+                        for index, pin in enumerate(binary_input.reserved_pins)
+                    },
                     "input_flags": f"0x{binary_input.input_flags:x}",
                     "invert": f"0x{binary_input.invert:x}",
                     "pullups": f"0x{binary_input.pullups:x}",
@@ -535,7 +539,9 @@ def config_from_json(data: dict[str, Any]) -> GlobalConfig:
                     instance_number=_parse_int(fields.get("instance_number", "0")),
                     input_type=_parse_int(fields.get("input_type", "0")),
                     display_as=_parse_int(fields.get("display_as", "0")),
-                    reserved_pins=bytes(8),  # Fixed size
+                    reserved_pins=bytes(
+                        _parse_int(fields.get(f"reserved_pin_{index}", "0xff")) for index in range(1, 9)
+                    ),
                     input_flags=_parse_int(fields.get("input_flags", "0")),
                     invert=_parse_int(fields.get("invert", "0")),
                     pullups=_parse_int(fields.get("pullups", "0")),

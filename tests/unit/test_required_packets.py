@@ -258,6 +258,8 @@ def test_config_from_json_binary_input_reads_button_data_byte_index() -> None:
                 "instance_number": "0x0",
                 "input_type": "1",
                 "display_as": "0",
+                "reserved_pin_1": "0x11",
+                "reserved_pin_2": "0xff",
                 "input_flags": "0x0",
                 "invert": "0x0",
                 "pullups": "0x0",
@@ -271,6 +273,7 @@ def test_config_from_json_binary_input_reads_button_data_byte_index() -> None:
 
     assert len(cfg.binary_inputs) == 1
     assert cfg.binary_inputs[0].button_data_byte_index == 9
+    assert cfg.binary_inputs[0].reserved_pins == bytes([0x11, 0xFF]) + bytes([0xFF] * 6)
 
 
 def test_config_to_json_binary_input_exports_button_data_byte_index() -> None:
@@ -285,7 +288,7 @@ def test_config_to_json_binary_input_exports_button_data_byte_index() -> None:
                 instance_number=0,
                 input_type=1,
                 display_as=0,
-                reserved_pins=b"\x00" * 8,
+                reserved_pins=bytes([0x11]) + bytes([0xFF] * 7),
                 input_flags=0,
                 invert=0,
                 pullups=0,
@@ -300,6 +303,8 @@ def test_config_to_json_binary_input_exports_button_data_byte_index() -> None:
     packet = next(p for p in exported["packets"] if p["id"] == "37")
 
     assert packet["fields"]["button_data_byte_index"] == "0x5"
+    assert packet["fields"]["reserved_pin_1"] == "0x11"
+    assert packet["fields"]["reserved_pin_8"] == "0xff"
 
 
 def test_serialize_binary_inputs_writes_button_data_byte_index_byte() -> None:
