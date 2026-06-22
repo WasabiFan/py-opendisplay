@@ -395,6 +395,47 @@ async def test_write_config_still_requires_display() -> None:
 
 
 @pytest.mark.asyncio
+async def test_write_config_rejects_nonpositive_timeout() -> None:
+    device = OpenDisplayDevice(mac_address="AA:BB:CC:DD:EE:FF")
+    cfg = GlobalConfig(
+        system=_minimal_system(),
+        manufacturer=_minimal_manufacturer(),
+        power=_minimal_power(),
+        displays=[_minimal_display()],
+    )
+
+    with pytest.raises(ValueError, match="timeout must be positive"):
+        await device.write_config(cfg, timeout=0)
+
+
+@pytest.mark.asyncio
+async def test_write_config_defaults_to_refresh_safe_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = OpenDisplayDevice(mac_address="AA:BB:CC:DD:EE:FF")
+    cfg = GlobalConfig(
+        system=_minimal_system(),
+        manufacturer=_minimal_manufacturer(),
+        power=_minimal_power(),
+        displays=[_minimal_display()],
+    )
+    timeouts: list[float] = []
+
+    async def fake_write(_data: bytes) -> None:
+        return None
+
+    async def fake_read(timeout: float) -> bytes:
+        timeouts.append(timeout)
+        return b"\x00\x41"
+
+    monkeypatch.setattr("opendisplay.device.serialize_config", lambda _config: b"config")
+    monkeypatch.setattr(device, "_write", fake_write)
+    monkeypatch.setattr(device, "_read", fake_read)
+
+    await device.write_config(cfg)
+
+    assert timeouts == [device.TIMEOUT_CONFIG_WRITE]
+
+
+@pytest.mark.asyncio
 async def test_write_config_uses_fixed_chunk_framing(monkeypatch: pytest.MonkeyPatch) -> None:
     """The public write path should send and acknowledge the corrected chunks."""
     device = OpenDisplayDevice(mac_address="AA:BB:CC:DD:EE:FF")
@@ -406,23 +447,26 @@ async def test_write_config_uses_fixed_chunk_framing(monkeypatch: pytest.MonkeyP
     )
     config_data = bytes(index % 256 for index in range(355))
     writes: list[bytes] = []
+    timeouts: list[float] = []
     responses = iter([b"\x00\x41", b"\x00\x42"])
 
     async def fake_write(data: bytes) -> None:
         writes.append(data)
 
-    async def fake_read(_timeout: float) -> bytes:
+    async def fake_read(timeout: float) -> bytes:
+        timeouts.append(timeout)
         return next(responses)
 
     monkeypatch.setattr("opendisplay.device.serialize_config", lambda _config: config_data)
     monkeypatch.setattr(device, "_write", fake_write)
     monkeypatch.setattr(device, "_read", fake_read)
 
-    await device.write_config(cfg)
+    await device.write_config(cfg, timeout=17.0)
 
     assert writes[0][:4] == b"\x00\x41" + len(config_data).to_bytes(2, "little")
     assert writes[1][:2] == b"\x00\x42"
     assert writes[0][4:] + writes[1][2:] == config_data
+    assert timeouts == [17.0, 17.0]
 
 
 def test_serialize_display_config_matches_firmware_struct_size() -> None:

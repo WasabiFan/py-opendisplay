@@ -295,6 +295,7 @@ class OpenDisplayDevice:
     TIMEOUT_FIRST_CHUNK = 10.0  # First chunk may take longer
     TIMEOUT_CONFIG_CHUNK = 2.0  # Subsequent config read chunks (interrogate)
     TIMEOUT_ACK = 5.0  # Command acknowledgments
+    TIMEOUT_CONFIG_WRITE = 90.0  # Config reload may perform a synchronous full display refresh
     TIMEOUT_UNCOMPRESSED_DATA_ACK = 90.0  # Uncompressed DATA: bbepWriteData() blocks SPI on Spectra/ACeP (~60s max)
     TIMEOUT_UNCOMPRESSED_END_ACK = 90.0  # Uncompressed END: some firmware variants refresh before replying (~60s max)
     TIMEOUT_COMPRESSED_END_ACK = 90.0  # Compressed END: decompression + full SPI write to IC (~60s on Spectra/ACeP)
@@ -926,7 +927,11 @@ class OpenDisplayDevice:
         validate_ack_response(response, CommandCode.BUZZER_ACTIVATE)
         return response
 
-    async def write_config(self, config: GlobalConfig) -> None:
+    async def write_config(
+        self,
+        config: GlobalConfig,
+        timeout: float | None = None,
+    ) -> None:
         """Write configuration to device.
 
         Serializes the GlobalConfig to TLV binary format and writes it
@@ -941,6 +946,9 @@ class OpenDisplayDevice:
 
         Args:
             config: GlobalConfig to write to device
+            timeout: Per-chunk acknowledgement timeout in seconds. Defaults to
+                ``TIMEOUT_CONFIG_WRITE`` because applying the first valid config
+                may perform a synchronous full display refresh before ACKing.
 
         Raises:
             ValueError: If config serialization fails or exceeds size limit
@@ -948,6 +956,10 @@ class OpenDisplayDevice:
             ProtocolError: If device returns error response
         """
         _LOGGER.debug("Writing config to device %s", self.mac_address)
+
+        response_timeout = self.TIMEOUT_CONFIG_WRITE if timeout is None else timeout
+        if response_timeout <= 0:
+            raise ValueError("Config write timeout must be positive")
 
         # Defensive runtime validation for callers that bypass typing.
         if config.system is None or config.manufacturer is None or config.power is None:
@@ -980,7 +992,7 @@ class OpenDisplayDevice:
         await self._write(first_cmd)
 
         # Wait for ACK
-        response = await self._read(self.TIMEOUT_ACK)
+        response = await self._read(response_timeout)
         validate_ack_response(response, CommandCode.WRITE_CONFIG)
 
         # Send remaining chunks if needed
@@ -989,7 +1001,7 @@ class OpenDisplayDevice:
             await self._write(chunk_cmd)
 
             # Wait for ACK after each chunk
-            response = await self._read(self.TIMEOUT_ACK)
+            response = await self._read(response_timeout)
             validate_ack_response(response, CommandCode.WRITE_CONFIG_CHUNK)
 
         _LOGGER.info("Config written successfully to %s", self.mac_address)
